@@ -1,7 +1,4 @@
 #include "gdt.h"
-#include "tss.h"
-
-#include "minilib.h"
 
 #define GDT_TSS_INDEX	5
 struct gdt_entry_s default_gdt[DEFAULT_GDT_ENTRIES] = {
@@ -39,7 +36,7 @@ void gdt_activate(struct gdt_entry_s *gdt_base, uint16_t gdt_limit, uint16_t cs,
 	gr.base  = (uint32_t)gdt_base;
 	gr.limit = gdt_limit;
 
-	setup_tss(gdt_base + GDT_TSS_INDEX); 
+	setup_tss(gdt_base + GDT_TSS_INDEX);
 
 	/* set the gdt for the 48bits ptr */
 	asm( "lgdt %0" : :"m" (gr) :);  
@@ -155,4 +152,28 @@ void gdt_init_default()
 {
 	int gdt_size = (DEFAULT_GDT_ENTRIES*sizeof(struct gdt_entry_s))-1;
 	gdt_activate(default_gdt,gdt_size,0x08,0x10,0x10,0x10,0x10,0x10);
+}
+
+#define STACK_SIZE 65536
+#define PAGE_SIZE 4096
+
+static struct tss_s tss __attribute__((aligned (PAGE_SIZE)));;
+
+extern int _kernel_stack;
+
+void setup_tss(struct gdt_entry_s *e) {
+	unsigned int tss_addr = (int) &tss;
+	int i;
+	char *ptr=(char*)&tss;
+	for(i=0;i<sizeof(tss);i++)
+		*ptr++=0;
+	tss.ss0 = 0x10; /* kernel data segment */
+	tss.esp0 = ((int) &_kernel_stack);
+	e->base_high = (tss_addr >> 24) & 0xFF;
+	e->base_middle = (tss_addr >> 16) & 0xFF;
+	e->base_low = tss_addr & 0xFFFF;
+}
+
+void setup_default_tss_esp(void *esp) {
+	tss.esp0 = (unsigned int)esp;
 }

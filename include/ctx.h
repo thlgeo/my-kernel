@@ -1,32 +1,26 @@
 #ifndef CTX_H
 #define CTX_H
 
-#include "list.h"
+#include "mmu.h"
 
-#define STACK_SIZE 4096
-typedef enum {
-  IDLE,
-  ACTIVE,
-  BLOCKED,
-  TERMINATED
-} State;
-
-typedef void (func_t)(void *);
+#define MAX_CTX 30
+#define NULL 0
 
 typedef struct ctx_s {
-    unsigned int esp, ebp;
-    unsigned int stack[STACK_SIZE];
-    func_t *f;
-    void *args;
-    State state;
-    struct list_head ptr_ctx;
+    int pid;
+    Directory_Entry_s *cr3;
+    int ebp;
+    int esp;
     struct ctx_s *next;
+    struct ctx_s *pred;
+    int stack_size;
 } ctx_s;
 
-int init_ctx(ctx_s *ctx, func_t f, void *args);
+extern ctx_s *current_ctx;
 
-int create_ctx(func_t f, void *args);
-
-void switch_to_ctx(ctx_s *ctx);
+void init_ctx();
+ctx_s *alloc_ctx();
+void free_ctx(ctx_s*);
+void switch_to(ctx_s *ctx);
 
 #endif

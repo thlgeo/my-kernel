@@ -1,5 +1,6 @@
 
 # Contributors
+- Clément Balabriga
 - Quentin "MrXedac" Bergougnoux
 - Gilles Grimaud
 

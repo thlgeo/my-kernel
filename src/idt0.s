@@ -62,12 +62,6 @@ zero_idt:
     rep stosd ; So we would write 512 null words - this should zero our IDT
     ret
 
-global reload_idt
-reload_idt:
-    mov eax, [esp + 4]
-    lidt [eax]
-    ret
-
 ISR_NOERRCODE 0
 ISR_NOERRCODE 1
 ISR_NOERRCODE 2

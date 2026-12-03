@@ -2,6 +2,7 @@
 
 [GLOBAL start]
 [GLOBAL mboot]
+[GLOBAL _early_stack]
 [EXTERN main]
 ALIGN 4
 
@@ -29,12 +30,8 @@ multiboot_header_end:
 ; x86 bootstrap code
 start:
 	cli			; Clear interrupts
-	mov esp, _earlystack	; Setup early-boot stack
+	mov esp, _kernel_stack	; Setup early-boot stack
+	extern _kernel_stack
 	push ebx		; Push multiboot2 info to main()
 	call main		; Call main()
 	jmp $			; We shouldn't return from main. If so, loop forever.
-
-SECTION .stack
-	times 8192 db 0		; Allocate a 8kb early-boot stack. This should be more than enough.
-	_earlystack:
-

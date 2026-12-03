@@ -1,61 +1,80 @@
 #include "ctx.h"
-#include "scheduler.h"
-#include "malloc.h"
-#include "ioport.h"
-#include "gdt.h"
-#include "idt.h"
-#include "minilib.h"
-#include "yield.h"
+#include "mmu.h"
+#include "io.h"
 
-int init_ctx(ctx_s *ctx, func_t f, void *args) {
-    ctx->esp = (unsigned int) (ctx->stack + STACK_SIZE);
-    ctx->ebp = ctx->esp; 
-    
-    ctx->f = f;
-    ctx->args = args;
-    ctx->state = IDLE;
-    return 1;
+ctx_s ctxs[MAX_CTX];
+ctx_s *first_free_ctx;
+
+void init_ctx() {
+    first_free_ctx = &ctxs[0];
+    int i;
+    for(i=0;i<MAX_CTX-1;i++) {
+        ctxs[i].next = &ctxs[i+1];
+        ctxs[i].pred = NULL;
+    }
+    ctxs[i].next = NULL;
+    ctxs[i].pred = NULL;
 }
 
-int create_ctx(func_t f, void *args) {
-    ctx_s *new_ctx = (ctx_s *) (int)alloc_ctx();
-    if(new_ctx == 0) {
-        puts("Erreur alloc\n");
+ctx_s *alloc_ctx() {
+    if (first_free_ctx == NULL) {
+        return NULL;
     }
-    init_ctx(new_ctx, f, args);
-    if (ctx_curr == NULL) {
-        new_ctx->next = new_ctx;
-        ctx_curr = new_ctx;
-    } else {
-        new_ctx->next = ctx_curr->next;
-        ctx_curr->next = new_ctx;
-    }
-    return 1;
+    ctx_s *new_ctx = first_free_ctx;
+    first_free_ctx = first_free_ctx->next;
+    new_ctx->pid = new_ctx - ctxs + 1;
+    new_ctx->next = NULL;
+    new_ctx->pred = NULL;
+    new_ctx->stack_size = 0;
+    return new_ctx;
 }
 
-void switch_to_ctx(ctx_s *ctx) {
-    if(ctx->state == BLOCKED) {
-        ctx_curr = ctx;
-        yield();
-    }
-    asm(
+void free_ctx(ctx_s *ctx) {
+    ctx_s *next_ctx = first_free_ctx;
+    first_free_ctx = ctx;
+    first_free_ctx->next = next_ctx;
+    first_free_ctx->pred = NULL;
+}
+
+void switch_to(ctx_s *ctx) {
+    unsigned int saved_ebp, saved_esp;
+
+    asm volatile(
         "movl %%ebp, %0\n"
         "movl %%esp, %1\n"
-        : "=r"(ctx_curr->ebp), "=r"(ctx_curr->esp)
-    );
-    ctx_curr = ctx;
-    asm(
-        "movl %0, %%ebp\n"
-        "movl %1, %%esp\n"
+        : "=m"(saved_ebp), "=m"(saved_esp)
         :
-        : "r"(ctx_curr->ebp), "r"(ctx_curr->esp)
+        : "memory"
     );
-    irq_enable();
-    if(ctx_curr->state == IDLE) {
-        ctx_curr->state = ACTIVE;
-        ctx_curr->f(ctx_curr->args);
-        ctx_curr->state = TERMINATED;
-        free(ctx_curr);
+
+    current_ctx->ebp = saved_ebp;
+    current_ctx->esp = saved_esp;
+    if (ctx == NULL) {
+        ctx_s *new_ctx = alloc_ctx();
+        if (new_ctx == NULL) return;
+
+        new_ctx->cr3 = clone_page_directory(current_ctx->cr3);
+        new_ctx->ebp = saved_ebp;
+        new_ctx->esp = saved_esp;
+        new_ctx->next = current_ctx->next;
+        new_ctx->pred = current_ctx;
+        current_ctx->next->pred = new_ctx;
+        current_ctx->next = new_ctx;
+        
+        return; 
     }
-    return;
+    current_ctx = ctx;
+
+    unsigned int new_cr3 = (unsigned int)current_ctx->cr3;
+    unsigned int new_ebp = current_ctx->ebp;
+    unsigned int new_esp = current_ctx->esp;
+
+    asm volatile(
+        "movl %0, %%cr3\n"
+        "movl %1, %%ebp\n"
+        "movl %2, %%esp\n"
+        :
+        : "a"(new_cr3), "b"(new_ebp), "c"(new_esp)
+        : "memory"
+    );
 }
